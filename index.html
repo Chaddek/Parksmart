@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ParkSmart — Smart Parking System</title>
+<meta name="description" content="Real-time smart parking system simulator with ultrasonic sensor-based spot detection"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@500;600;700;800&family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0a0f1e;font-family:'DM Sans',system-ui,sans-serif;color:#e8eef8;overflow-x:hidden}
+button{font-family:inherit;cursor:pointer;border:none;background:none}
+input{font-family:inherit;outline:none}
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:#0a0f1e}
+::-webkit-scrollbar-thumb{background:#1e2d48;border-radius:4px}
+.syne{font-family:'Syne',sans-serif}
+.mono{font-family:'JetBrains Mono',monospace}
+@keyframes drive-h1{0%{left:-6%;opacity:0}5%{opacity:1}90%{opacity:1}100%{left:106%;opacity:0}}
+@keyframes drive-h2{0%{left:106%;opacity:0}5%{opacity:1}90%{opacity:1}100%{left:-6%;opacity:0}}
+@keyframes drive-v1{0%{top:-6%;opacity:0}5%{opacity:1}90%{opacity:1}100%{top:106%;opacity:0}}
+@keyframes drive-v2{0%{top:106%;opacity:0}5%{opacity:1}90%{opacity:1}100%{top:-6%;opacity:0}}
+@keyframes ping{0%,100%{transform:scale(1);opacity:.6}50%{transform:scale(2.2);opacity:0}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes cpop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes fadein{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes slideup{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+.ping{animation:ping 2s ease-in-out infinite}
+.pulse-anim{animation:pulse 2s ease-in-out infinite}
+.cpop{animation:cpop .35s ease}
+.fadein{animation:fadein .3s ease}
+.slideup{animation:slideup .4s ease}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useEffect,useRef,useCallback,useMemo}=React;
+
+// ── Constants ──────────────────────────────────────────────────────────────
+const G="#4ade80",R="#f87171",A="#fbbf24",B="#60a5fa";
+const BG="#0a0f1e",SUR="#131c2e",HDR="#060c1a",ASP="#0f1824",BRD="#1e2d48",MFG="#7a8aaa",FG="#e8eef8";
+
+// ── Data ───────────────────────────────────────────────────────────────────
+const AREAS=[
+  {id:"mall-garage",name:"Mall Garage",address:"123 Commerce Blvd",type:"garage",totalSpots:20,availableSpots:8,walkingMinutes:3,pricePerHour:2.50,peakHours:"9a–6p",rows:[{prefix:"A",count:5},{prefix:"B",count:5},{prefix:"C",count:5},{prefix:"D",count:5}]},
+  {id:"city-parking",name:"City Center Parking",address:"45 Main Street",type:"outdoor",totalSpots:15,availableSpots:3,walkingMinutes:6,pricePerHour:1.50,peakHours:"8a–8p",rows:[{prefix:"A",count:5},{prefix:"B",count:5},{prefix:"C",count:5}]},
+  {id:"station-underground",name:"Station Underground",address:"1 Transit Ave",type:"underground",totalSpots:25,availableSpots:12,walkingMinutes:8,pricePerHour:3.00,peakHours:"7a–9p",rows:[{prefix:"A",count:5},{prefix:"B",count:5},{prefix:"C",count:5},{prefix:"D",count:5},{prefix:"E",count:5}]},
+  {id:"hospital-lot",name:"Hospital Lot",address:"999 Health Way",type:"outdoor",totalSpots:10,availableSpots:7,walkingMinutes:2,pricePerHour:1.00,peakHours:"8a–5p",rows:[{prefix:"A",count:5},{prefix:"B",count:5}]},
+  {id:"park-plaza",name:"Park Plaza Garage",address:"200 Park Lane",type:"garage",totalSpots:30,availableSpots:11,walkingMinutes:12,pricePerHour:2.00,peakHours:"10a–7p",rows:[{prefix:"A",count:5},{prefix:"B",count:5},{prefix:"C",count:5},{prefix:"D",count:5},{prefix:"E",count:5},{prefix:"F",count:5}]},
+];
+
+const DIRS={
+  "mall-garage":[{i:"Head north on Current St",d:"120 m",ic:"start"},{i:"Turn right onto Commerce Blvd",d:"350 m",ic:"right"},{i:"Slight left past the fountain",d:"80 m",ic:"slight-left"},{i:"Arrive at Mall Garage — entrance on your right",d:"—",ic:"arrive"}],
+  "city-parking":[{i:"Head east on Current St",d:"200 m",ic:"start"},{i:"Continue straight through the intersection",d:"300 m",ic:"straight"},{i:"Turn left onto Main Street",d:"150 m",ic:"left"},{i:"Turn right into City Center Parking",d:"50 m",ic:"right"},{i:"Arrive at City Center Parking — lot on your left",d:"—",ic:"arrive"}],
+  "station-underground":[{i:"Head west on Current St",d:"180 m",ic:"start"},{i:"Turn left onto Transit Ave",d:"400 m",ic:"left"},{i:"Continue straight past the bus station",d:"120 m",ic:"straight"},{i:"Slight right toward underground entrance",d:"60 m",ic:"slight-right"},{i:"Arrive at Station Underground — ramp on right",d:"—",ic:"arrive"}],
+  "hospital-lot":[{i:"Head north on Current St",d:"90 m",ic:"start"},{i:"Turn right onto Health Way",d:"100 m",ic:"right"},{i:"Arrive at Hospital Lot — entrance ahead",d:"—",ic:"arrive"}],
+  "park-plaza":[{i:"Head south on Current St",d:"250 m",ic:"start"},{i:"Turn right onto Park Lane",d:"500 m",ic:"right"},{i:"Continue straight for 300 m",d:"300 m",ic:"straight"},{i:"Turn left into Park Plaza Garage",d:"80 m",ic:"left"},{i:"Arrive at Park Plaza Garage — Level 1 entrance",d:"—",ic:"arrive"}],
+};
+const getDirs=id=>DIRS[id]||[{i:"Head toward destination",d:"—",ic:"start"},{i:"Arrive at parking area",d:"—",ic:"arrive"}];
+const getTotalDist=id=>{const s=getDirs(id);const t=s.reduce((sum,x)=>{const m=x.d.match(/(\d+)/);return sum+(m?+m[1]:0)},0);return t>=1000?`${(t/1000).toFixed(1)} km`:`${t} m`;};
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+const aColor=(av,tot)=>{const r=av/tot;return r>.4?G:r>.15?A:R;};
+const createSpot=(label,occ)=>({id:label,label,status:occ?"occupied":"free",sensor:{distance:occ?Math.floor(Math.random()*20)+5:Math.floor(Math.random()*170)+30,ts:Date.now()},prediction:Math.random()>.7?(occ?"likely-free-soon":"likely-occupied-soon"):undefined});
+const genSpots=area=>{const spots=[];let oc=area.totalSpots-area.availableSpots;for(const row of area.rows){for(let i=1;i<=row.count;i++){const l=`${row.prefix}${i}`;const o=oc>0&&Math.random()>.4;if(o)oc--;spots.push(createSpot(l,o));}}return spots;};
+
+// ── useParkingSimulator ────────────────────────────────────────────────────
+function useParkingSimulator(area){
+  const[spots,setSpots]=useState(()=>area?genSpots(area):[]);
+  const[auto,setAuto]=useState(false);
+  const tmr=useRef(null);
+  useEffect(()=>{if(area)setSpots(genSpots(area));},[area?.id]);
+  const toggle=useCallback(id=>{
+    setSpots(p=>p.map(s=>{if(s.id!==id)return s;const o=s.status==="free";return{...s,status:o?"occupied":"free",sensor:{distance:o?Math.floor(Math.random()*20)+5:Math.floor(Math.random()*170)+30,ts:Date.now()},prediction:Math.random()>.7?(o?"likely-free-soon":"likely-occupied-soon"):undefined};}));
+  },[]);
+  useEffect(()=>{
+    if(!auto)return;
+    const tick=()=>{
+      setSpots(p=>{const idx=Math.floor(Math.random()*p.length);return p.map((s,i)=>{if(i!==idx)return s;const o=s.status==="free";return{...s,status:o?"occupied":"free",sensor:{distance:o?Math.floor(Math.random()*20)+5:Math.floor(Math.random()*170)+30,ts:Date.now()},prediction:Math.random()>.6?(o?"likely-free-soon":"likely-occupied-soon"):undefined};});});
+      tmr.current=setTimeout(tick,2000+Math.random()*2000);
+    };
+    tmr.current=setTimeout(tick,2000+Math.random()*2000);
+    return()=>clearTimeout(tmr.current);
+  },[auto]);
+  const avail=useMemo(()=>spots.filter(s=>s.status==="free").length,[spots]);
+  return{spots,toggle,avail,total:spots.length,auto,setAuto};
+}
+
+// ── SVG Icons ──────────────────────────────────────────────────────────────
+const Ico=({d,size=16,color="currentColor",style={},...p})=>(
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={style} {...p}>
+    {Array.isArray(d)?d.map((x,i)=><path key={i} d={x}/>):<path d={d}/>}
+  </svg>
+);
+const ICO={
+  car:"M5 17H3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v5M12 17H9m0 0a2 2 0 1 0-4 0 2 2 0 0 0 4 0zm9 0a2 2 0 1 0-4 0 2 2 0 0 0 4 0z",
+  nav:"M3 11l19-9-9 19-2-8-8-2z",
+  search:"M21 21l-6-6m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0z",
+  mappin:["M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z","M12 10m-3 0a3 3 0 1 0 6 0a3 3 0 1 0-6 0"],
+  arrowleft:"M19 12H5m7-7-7 7 7 7",
+  x:"M18 6 6 18M6 6l12 12",
+  chevright:"M9 18l6-6-6-6",
+  chevdown:"M6 9l6 6 6-6",
+  clock:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zm0-6V12l4 2",
+  foot:["M4 16l4.586-4.586a2 2 0 0 1 2.828 0L16 16","M3 3l18 18","M4 12a1 1 0 1 0 2 0 1 1 0 0 0-2 0","M8 8a1 1 0 1 0 2 0 1 1 0 0 0-2 0"],
+  zap:"M13 2 3 14h9l-1 8 10-12h-9l1-8z",
+  building:"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
+  tree:["M12 22V12","M5 8l7-6 7 6","M3 12l9-4 9 4","M5 16l7-4 7 4"],
+  arrow_down:"M12 5v14m7-7-7 7-7-7",
+  dollar:"M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
+  trending:"M23 6l-9.5 9.5-5-5L1 18",
+  activity:"M22 12h-4l-3 9L9 3l-3 9H2",
+  pause:"M6 4h4v16H6zM14 4h4v16h-4z",
+  flag:"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7",
+  circledot:["M12 12m-10 0a10 10 0 1 0 20 0a10 10 0 1 0-20 0","M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0"],
+  cornerleft:"M9 14 4 9l5-5",
+  cornerright:"M15 14l5-5-5-5",
+  moveup:"M12 19V5m-7 7 7-7 7 7",
+  moveright:"M5 12h14m-7-7 7 7-7 7",
+};
+
+// ── Nav Map Math ───────────────────────────────────────────────────────────
+const RP=[{x:50,y:280},{x:50,y:200},{x:120,y:200},{x:120,y:120},{x:200,y:120},{x:200,y:60},{x:320,y:60},{x:380,y:60},{x:380,y:40}];
+const pd=pts=>pts.map((p,i)=>`${i===0?"M":"L"} ${p.x} ${p.y}`).join(" ");
+const segs=pts=>pts.slice(1).map((p,i)=>{const dx=p.x-pts[i].x,dy=p.y-pts[i].y;return Math.sqrt(dx*dx+dy*dy);});
+const ptAt=(pts,pr)=>{const sg=segs(pts),tot=sg.reduce((a,b)=>a+b,0);let t=pr*tot;for(let i=0;i<sg.length;i++){if(t<=sg[i]){const f=t/sg[i];return{x:pts[i].x+(pts[i+1].x-pts[i].x)*f,y:pts[i].y+(pts[i+1].y-pts[i].y)*f};}t-=sg[i];}return pts[pts.length-1];};
+const closPr=(pts,px,py)=>{const sg=segs(pts),tot=sg.reduce((a,b)=>a+b,0);let best=Infinity,bPr=0,cum=0;for(let i=0;i<sg.length;i++){const ax=pts[i].x,ay=pts[i].y,bx=pts[i+1].x,by=pts[i+1].y,dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;let t=l2===0?0:((px-ax)*dx+(py-ay)*dy)/l2;t=Math.max(0,Math.min(1,t));const cx=ax+t*dx,cy=ay+t*dy,d=Math.sqrt((px-cx)**2+(py-cy)**2);if(d<best){best=d;bPr=(cum+t*sg[i])/tot;}cum+=sg[i];}return Math.max(0,Math.min(1,bPr));};
+const splitPath=(pts,pr)=>{const sg=segs(pts),tot=sg.reduce((a,b)=>a+b,0);let t=pr*tot,done=false;const tv=[pts[0]],rm=[];for(let i=0;i<sg.length;i++){if(!done&&t<=sg[i]){const f=t/sg[i];const mid={x:pts[i].x+(pts[i+1].x-pts[i].x)*f,y:pts[i].y+(pts[i+1].y-pts[i].y)*f};tv.push(mid);rm.push(mid);for(let j=i+1;j<pts.length;j++)rm.push(pts[j]);done=true;}else if(!done){t-=sg[i];tv.push(pts[i+1]);}}if(!done)tv.push(pts[pts.length-1]);return{tv,rm};};
+
+// ── Sub-components ─────────────────────────────────────────────────────────
+function AnimatedTraffic(){
+  const cars=[
+    {id:"c1",s:{position:"absolute",top:"47%",left:"-5%",animation:"drive-h1 8s linear 0s infinite",zIndex:5}},
+    {id:"c2",s:{position:"absolute",top:"47%",left:"-5%",animation:"drive-h1 12s linear 4s infinite",zIndex:5}},
+    {id:"c3",s:{position:"absolute",top:"73%",left:"105%",animation:"drive-h2 10s linear 0s infinite",zIndex:5}},
+    {id:"c4",s:{position:"absolute",top:"-5%",left:"33%",animation:"drive-v1 9s linear 0s infinite",zIndex:5}},
+    {id:"c5",s:{position:"absolute",top:"105%",left:"74%",animation:"drive-v2 11s linear 3s infinite",zIndex:5}},
+  ];
+  return(<>{cars.map((c,i)=><div key={c.id} style={c.s}><div style={{width:10,height:6,borderRadius:2,background:"#2a3a54",boxShadow:"0 1px 4px rgba(0,0,0,0.5)",transform:i>=3?"rotate(90deg)":"none"}}/></div>)}</>);
+}
+
+function MapCompass(){
+  return(
+    <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:2}}>
+      <span className="syne" style={{fontSize:7,fontWeight:700,color:MFG}}>N</span>
+      <div style={{width:28,height:28,borderRadius:"50%",border:`1px solid ${BRD}`,background:`${SUR}ee`,backdropFilter:"blur(6px)",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 2px 8px rgba(0,0,0,0.5)"}}>
+        <svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1L10 7H6L8 1Z" fill={R}/><path d="M8 15L6 9H10L8 15Z" fill={`${MFG}66`}/><circle cx="8" cy="8" r="1.5" fill={`${FG}80`}/></svg>
+      </div>
+    </div>
+  );
+}
+
+function MapScaleBar({label="100m"}){
+  return(
+    <div style={{display:"flex",flexDirection:"column",gap:3}}>
+      <div style={{display:"flex",alignItems:"flex-end"}}>
+        <div style={{width:2,height:8,background:`${FG}50`}}/><div style={{width:48,height:2,background:`${FG}50`}}/><div style={{width:2,height:8,background:`${FG}50`}}/>
+      </div>
+      <span style={{fontSize:7,color:MFG}}>{label}</span>
+    </div>
+  );
+}
+
+function ParkingSpotCard({spot,onToggle}){
+  const occ=spot.status==="occupied";
+  const[pr,setPr]=useState(false);
+  return(
+    <button onClick={()=>onToggle(spot.id)} onPointerDown={()=>setPr(true)} onPointerUp={()=>setPr(false)} onPointerLeave={()=>setPr(false)}
+      style={{position:"relative",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",width:"100%",aspectRatio:"3/4",border:"none",background:"none",padding:0,transform:pr?"scale(0.88)":"scale(1)",transition:"transform .15s"}}>
+      <div style={{position:"absolute",inset:0,borderRadius:4,border:"2px solid rgba(255,255,255,0.1)",borderTop:"none",background:occ?"#0f1824":"#0d1e14"}}/>
+      {spot.prediction==="likely-free-soon"&&<div style={{position:"absolute",inset:2,borderRadius:2,border:`1px dashed ${A}80`,background:`${A}18`,animation:"pulse 2s ease-in-out infinite"}}/>}
+      {!occ&&spot.prediction!=="likely-free-soon"&&<div style={{position:"absolute",inset:4,borderRadius:2,border:`1px solid ${G}35`,background:`${G}12`}}/>}
+      <span style={{position:"absolute",top:3,left:0,right:0,textAlign:"center",fontSize:8,fontWeight:700,color:"rgba(255,255,255,0.3)",zIndex:10,fontFamily:"'JetBrains Mono',monospace"}}>{spot.label}</span>
+      <div style={{position:"relative",zIndex:10,marginTop:4,display:"flex",alignItems:"center",justifyContent:"center"}}>
+        {occ
+          ?<svg width="22" height="14" viewBox="0 0 24 14" fill="none" stroke={R} strokeWidth="1.5" strokeLinecap="round"><rect x="1" y="5" width="22" height="7" rx="2"/><path d="M4 5l2-4h12l2 4"/><circle cx="7" cy="12" r="1.5" fill={R}/><circle cx="17" cy="12" r="1.5" fill={R}/></svg>
+          :<span style={{fontSize:16,fontWeight:700,color:`${G}65`,fontFamily:"'Syne',sans-serif"}}>P</span>
+        }
+      </div>
+      <span style={{position:"absolute",bottom:3,left:0,right:0,textAlign:"center",fontSize:7,color:"rgba(255,255,255,0.2)",zIndex:10,fontFamily:"'JetBrains Mono',monospace"}}>{spot.sensor.distance}cm</span>
+    </button>
+  );
+}
+
+function ParkingLegend(){
+  return(
+    <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:16,padding:"10px 16px",background:SUR,borderRadius:12,border:`1px solid ${BRD}`}}>
+      {[{c:G,l:"Available"},{c:R,l:"Occupied"},{c:A,l:"Predicted",dash:true}].map(({c,l,dash})=>(
+        <div key={l} style={{display:"flex",alignItems:"center",gap:6}}>
+          <div style={{width:10,height:10,borderRadius:2,background:dash?"transparent":c,border:dash?`1px dashed ${c}`:"none"}}/>
+          <span style={{fontSize:10,color:MFG}}>{l}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Navigation Map ─────────────────────────────────────────────────────────
+function NavMap({areaName,progress,onChange}){
+  const svgRef=useRef(null),drag=useRef(false);
+  const upd=useCallback((cx,cy)=>{const s=svgRef.current;if(!s)return;const r=s.getBoundingClientRect();onChange(closPr(RP,((cx-r.left)/r.width)*430,((cy-r.top)/r.height)*320));},[onChange]);
+  const pos=ptAt(RP,progress);
+  const dest=RP[RP.length-1],start=RP[0];
+  const{tv,rm}=splitPath(RP,progress);
+  return(
+    <div style={{position:"relative",background:SUR,borderRadius:16,overflow:"hidden",border:`1px solid ${BRD}`,boxShadow:"0 4px 24px rgba(0,0,0,0.5)"}}>
+      <div style={{position:"absolute",inset:0,backgroundImage:`linear-gradient(${BRD}60 1px,transparent 1px),linear-gradient(90deg,${BRD}60 1px,transparent 1px)`,backgroundSize:"20px 20px"}}/>
+      <div style={{position:"absolute",top:"62%",left:0,right:0,height:26,background:`${ASP}cc`}}/>
+      <div style={{position:"absolute",top:"37%",left:"12%",right:"12%",height:22,background:`${ASP}aa`}}/>
+      <div style={{position:"absolute",top:"18%",left:"38%",right:"8%",height:18,background:`${ASP}88`}}/>
+      <div style={{position:"absolute",left:"12%",top:"5%",bottom:"5%",width:26,background:`${ASP}aa`}}/>
+      <div style={{position:"absolute",left:"47%",top:"5%",bottom:"40%",width:22,background:`${ASP}88`}}/>
+      <div style={{position:"absolute",right:"12%",top:0,bottom:"50%",width:22,background:`${ASP}80`}}/>
+      {[{top:"5%",left:"20%",w:30,h:26},{top:"25%",left:"35%",w:38,h:30},{top:"44%",left:"55%",w:52,h:40},{top:"14%",left:"58%",w:60,h:26},{top:"68%",left:"62%",w:38,h:34}].map((b,i)=>(
+        <div key={i} style={{position:"absolute",borderRadius:4,background:`${SUR}ee`,border:`1px solid ${BRD}70`,top:b.top,left:b.left,width:b.w,height:b.h}}/>
+      ))}
+      <div style={{position:"absolute",top:"2%",right:"5%",padding:"3px 8px",borderRadius:6,fontSize:7,fontWeight:700,fontFamily:"'Syne',sans-serif",background:`${G}20`,border:`1px solid ${G}40`,color:G}}>🅿 {areaName}</div>
+      <div style={{position:"absolute",top:"34%",left:"30%"}}><span style={{fontSize:6,color:`${MFG}40`,textTransform:"uppercase",letterSpacing:"0.1em"}}>2nd Ave</span></div>
+      <div style={{position:"absolute",top:"59%",left:"42%"}}><span style={{fontSize:6,color:`${MFG}40`,textTransform:"uppercase",letterSpacing:"0.1em"}}>Main St</span></div>
+      <svg ref={svgRef} style={{position:"relative",width:"100%",zIndex:10,touchAction:"none",display:"block",userSelect:"none"}} viewBox="0 0 430 320"
+        onPointerMove={e=>{if(drag.current)upd(e.clientX,e.clientY);}}
+        onPointerUp={()=>{drag.current=false;}}>
+        <path d={pd(RP)} fill="none" stroke={`${B}15`} strokeWidth="18" strokeLinecap="round" strokeLinejoin="round"/>
+        {rm.length>1&&<path d={pd(rm)} fill="none" stroke={`${MFG}40`} strokeWidth="3.5" strokeDasharray="6 4" strokeLinecap="round"/>}
+        {tv.length>1&&<path d={pd(tv)} fill="none" stroke={B} strokeWidth="4.5" strokeLinecap="round" style={{filter:`drop-shadow(0 0 4px ${B}80)`}}/>}
+        {RP.slice(1,-1).map((pt,i)=><circle key={i} cx={pt.x} cy={pt.y} r="3" fill={`${B}50`} stroke="white" strokeWidth="1"/>)}
+        <circle cx={start.x} cy={start.y} r="10" fill={`${B}10`}><animate attributeName="r" values="8;18;8" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".2;.04;.2" dur="2s" repeatCount="indefinite"/></circle>
+        <circle cx={start.x} cy={start.y} r="5" fill={B} stroke="white" strokeWidth="2"/>
+        <g transform={`translate(${dest.x-10},${dest.y-28})`}>
+          <ellipse cx="10" cy="28" rx="5" ry="2" fill="rgba(0,0,0,0.25)"/>
+          <path d="M10 0C4.5 0 0 4.5 0 10c0 7.5 10 18 10 18s10-10.5 10-18C20 4.5 15.5 0 10 0z" fill={G} stroke="white" strokeWidth="1.5" style={{filter:`drop-shadow(0 2px 6px ${G}60)`}}/>
+          <text x="10" y="13" textAnchor="middle" fill="white" fontSize="8" fontWeight="bold">P</text>
+        </g>
+        <g style={{cursor:"grab"}} onPointerDown={e=>{drag.current=true;e.currentTarget.setPointerCapture(e.pointerId);upd(e.clientX,e.clientY);}}>
+          <circle cx={pos.x} cy={pos.y} r="14" fill={`${B}08`}><animate attributeName="r" values="10;22;10" dur="1.5s" repeatCount="indefinite"/></circle>
+          <circle cx={pos.x} cy={pos.y} r="9" fill={B} stroke="white" strokeWidth="2.5" style={{filter:`drop-shadow(0 2px 10px ${B}80)`}}/>
+          <circle cx={pos.x-2.5} cy={pos.y-2.5} r="2.5" fill="white" opacity="0.55"/>
+        </g>
+      </svg>
+      <AnimatedTraffic/>
+      <div style={{position:"absolute",top:8,left:8,zIndex:20}}><MapCompass/></div>
+      <div style={{position:"absolute",bottom:32,left:8,zIndex:20}}><MapScaleBar/></div>
+      <div style={{position:"absolute",bottom:8,left:8,padding:"3px 8px",borderRadius:8,background:`${BG}cc`,border:`1px solid ${BRD}80`}}><span style={{fontSize:9,color:MFG}}>📍 You</span></div>
+      <div style={{position:"absolute",bottom:8,right:8,padding:"3px 8px",borderRadius:8,background:`${BG}cc`,border:`1px solid ${BRD}80`}}><span style={{fontSize:9,color:MFG}}>Drag the blue orb</span></div>
+    </div>
+  );
+}
+
+// ── Navigation Steps ───────────────────────────────────────────────────────
+function NavSteps({steps,activeStep,progress}){
+  const ICONS={
+    start:ICO.circledot,left:ICO.cornerleft,right:ICO.cornerright,
+    straight:ICO.moveup,"slight-left":ICO.moveright,"slight-right":ICO.moveright,arrive:ICO.flag
+  };
+  return(
+    <div style={{display:"flex",flexDirection:"column"}}>
+      <h2 className="syne" style={{fontSize:10,fontWeight:600,color:MFG,textTransform:"uppercase",letterSpacing:"0.12em",marginBottom:14}}>Turn-by-Turn ({steps.length} steps)</h2>
+      {steps.map((step,i)=>{
+        const ic=ICONS[step.ic]||ICO.moveup;
+        const isAct=i===activeStep,isPast=i<activeStep,isArr=step.ic==="arrive";
+        return(
+          <div key={i} style={{display:"flex",alignItems:"stretch"}}>
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",width:32,flexShrink:0}}>
+              <div style={{width:28,height:28,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,transition:"all .2s",background:isAct?B:isPast?`${G}30`:isArr?`${G}18`:SUR,boxShadow:isAct?`0 0 16px ${B}50`:"none",transform:isAct?"scale(1.12)":"scale(1)"}}>
+                <Ico d={ic} size={13} color={isAct?"white":isPast?G:MFG} style={step.ic==="slight-left"?{transform:"scaleX(-1)"}:{}}/>
+              </div>
+              {i<steps.length-1&&<div style={{width:2,flexGrow:1,margin:"4px 0",borderRadius:2,background:isPast?`${G}50`:BRD,transition:"background .3s"}}/>}
+            </div>
+            <div style={{flex:1,paddingBottom:16,paddingLeft:14,opacity:isAct?1:isPast?.45:.8,transition:"opacity .2s"}}>
+              <p style={{fontSize:13,color:FG,fontWeight:isAct?600:400,lineHeight:1.4,margin:0}}>{step.i}</p>
+              {step.d!=="—"&&<p className="mono" style={{fontSize:10,color:MFG,margin:"3px 0 0"}}>{step.d}</p>}
+              {isArr&&progress>=.99&&(
+                <div style={{marginTop:8,padding:"5px 12px",borderRadius:8,display:"inline-block",background:`${G}18`,border:`1px solid ${G}35`}}>
+                  <span className="syne" style={{fontSize:10,fontWeight:700,color:G}}>🎉 You have arrived!</span>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Mini Map (Index) ───────────────────────────────────────────────────────
+function MiniMap({areas,navigate}){
+  const positions=[{top:"20%",left:"25%"},{top:"28%",right:"20%"},{top:"65%",left:"14%"},{top:"68%",right:"28%"},{top:"22%",left:"60%"}];
+  return(
+    <div style={{position:"relative",background:SUR,borderRadius:16,overflow:"hidden",border:`1px solid ${BRD}`,height:210,flexShrink:0}}>
+      <div style={{position:"absolute",inset:0,backgroundImage:`linear-gradient(${BRD}55 1px,transparent 1px),linear-gradient(90deg,${BRD}55 1px,transparent 1px)`,backgroundSize:"24px 24px"}}/>
+      <div style={{position:"absolute",top:"46%",left:0,right:0,height:28,transform:"translateY(-50%)",background:`${ASP}cc`}}/>
+      <div style={{position:"absolute",left:"33%",top:0,bottom:0,width:26,background:`${ASP}aa`}}/>
+      <div style={{position:"absolute",right:"25%",top:0,bottom:0,width:20,background:`${ASP}88`}}/>
+      <div style={{position:"absolute",top:"48%",left:"5%",right:"5%",height:0,borderTop:`2px dashed ${A}20`,transform:"translateY(-50%)"}}/>
+      <div style={{position:"absolute",left:"35.5%",top:"5%",bottom:"5%",width:0,borderLeft:`2px dashed ${A}18`}}/>
+      {[{top:"8%",left:"8%",w:52,h:30},{top:"55%",left:"8%",w:38,h:38},{top:"30%",right:"8%",w:46,h:34},{top:"58%",right:"8%",w:52,h:28},{top:"8%",left:"45%",w:30,h:26},{top:"30%",left:"42%",w:36,h:30}].map((b,i)=>(
+        <div key={i} style={{position:"absolute",borderRadius:4,background:`${SUR}ee`,border:`1px solid ${BRD}`,top:b.top,left:b.left,right:b.right,width:b.w,height:b.h}}/>
+      ))}
+      <div style={{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-50%)",zIndex:20}}>
+        <div style={{position:"relative"}}>
+          <div style={{width:14,height:14,borderRadius:"50%",background:B,border:"2.5px solid white",boxShadow:`0 2px 12px ${B}80`,position:"relative",zIndex:2}}/>
+          <div className="ping" style={{position:"absolute",inset:0,width:14,height:14,borderRadius:"50%",background:`${B}40`}}/>
+        </div>
+      </div>
+      {areas.slice(0,5).map((a,i)=>{
+        const p=positions[i];
+        return(
+          <button key={a.id} onClick={()=>navigate(`/parking/${a.id}`)} style={{position:"absolute",zIndex:10,background:"none",border:"none",cursor:"pointer",...p}}>
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:1}}>
+              <div style={{padding:"2px 6px",borderRadius:4,fontSize:9,fontWeight:700,color:"white",fontFamily:"'JetBrains Mono',monospace",background:a.availableSpots>0?G:R,boxShadow:"0 2px 6px rgba(0,0,0,0.5)"}}>{a.availableSpots}</div>
+              <div style={{width:0,height:0,borderLeft:"5px solid transparent",borderRight:"5px solid transparent",borderTop:`8px solid ${a.availableSpots>0?G:R}`,filter:"drop-shadow(0 2px 3px rgba(0,0,0,0.4))"}}/>
+            </div>
+          </button>
+        );
+      })}
+      <AnimatedTraffic/>
+      <div style={{position:"absolute",top:8,right:8,zIndex:20}}><MapCompass/></div>
+      <div style={{position:"absolute",bottom:8,left:8,zIndex:20}}><MapScaleBar label="200m"/></div>
+      <div style={{position:"absolute",bottom:8,right:8,padding:"3px 8px",borderRadius:8,background:`${BG}cc`,border:`1px solid ${BRD}80`}}><span style={{fontSize:9,color:MFG}}>📍 Your location</span></div>
+      <div style={{position:"absolute",top:8,left:8,padding:"3px 8px",borderRadius:8,background:`${G}20`,border:`1px solid ${G}35`}}><span className="syne" style={{fontSize:9,fontWeight:600,color:G}}>● Live</span></div>
+    </div>
+  );
+}
+
+// ── Index Page ─────────────────────────────────────────────────────────────
+function IndexPage({navigate}){
+  const[search,setSearch]=useState("");
+  const[tf,setTF]=useState(null);
+  const[areas,setAreas]=useState(AREAS);
+  useEffect(()=>{const iv=setInterval(()=>{setAreas(p=>p.map(a=>({...a,availableSpots:Math.max(0,Math.min(a.totalSpots,a.availableSpots+(Math.random()>.5?1:-1)))})));},5000);return()=>clearInterval(iv);},[]);
+  const typeIco={garage:ICO.building,outdoor:ICO.tree,underground:ICO.arrow_down};
+  const filt=areas.filter(a=>(!search||a.name.toLowerCase().includes(search.toLowerCase())||a.address.toLowerCase().includes(search.toLowerCase()))&&(!tf||a.type===tf)).sort((a,b)=>a.walkingMinutes-b.walkingMinutes);
+  return(
+    <div style={{minHeight:"100vh",background:BG,display:"flex",flexDirection:"column",maxWidth:460,margin:"0 auto",paddingBottom:24}}>
+      {/* Header */}
+      <header style={{background:HDR,color:FG,padding:"20px 20px 18px",borderRadius:"0 0 28px 28px",boxShadow:"0 8px 40px rgba(0,0,0,0.7)",position:"relative",overflow:"hidden",flexShrink:0}}>
+        <div style={{position:"absolute",inset:0,opacity:.04,backgroundImage:"linear-gradient(rgba(255,255,255,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.12) 1px,transparent 1px)",backgroundSize:"20px 20px"}}/>
+        <div style={{position:"absolute",top:-40,right:-30,width:140,height:140,borderRadius:"50%",background:`radial-gradient(circle,${G}12,transparent 70%)`}}/>
+        <div style={{position:"relative"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16}}>
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <div style={{width:40,height:40,borderRadius:12,background:`${G}25`,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:`0 0 16px ${G}30`}}>
+                <Ico d={ICO.car} size={20} color={G}/>
+              </div>
+              <div>
+                <h1 className="syne" style={{fontSize:24,fontWeight:800,letterSpacing:"-.03em",margin:0,lineHeight:1}}><span style={{color:G}}>Park</span>Smart</h1>
+                <p style={{fontSize:10,color:`${FG}55`,margin:0,letterSpacing:"0.05em"}}>Smart Parking System</p>
+              </div>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:5,padding:"5px 11px",borderRadius:20,background:`${G}18`,border:`1px solid ${G}30`}}>
+              <Ico d={ICO.nav} size={10} color={G}/>
+              <span className="syne" style={{fontSize:10,fontWeight:600,color:G}}>GPS Active</span>
+            </div>
+          </div>
+          <div style={{position:"relative"}}>
+            <div style={{position:"absolute",left:11,top:"50%",transform:"translateY(-50%)"}}>
+              <Ico d={ICO.search} size={14} color={MFG}/>
+            </div>
+            <input type="text" placeholder="Search parking areas..." value={search} onChange={e=>setSearch(e.target.value)}
+              style={{width:"100%",paddingLeft:34,paddingRight:16,paddingTop:10,paddingBottom:10,borderRadius:12,background:SUR,border:`1px solid ${BRD}`,color:FG,fontSize:13}}/>
+          </div>
+        </div>
+      </header>
+      <main style={{flex:1,padding:"16px 16px 0",display:"flex",flexDirection:"column",gap:14,overflowY:"auto"}}>
+        <MiniMap areas={filt} navigate={navigate}/>
+        {/* Filter chips */}
+        <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:2,scrollbarWidth:"none"}}>
+          {[{k:null,l:"All",ic:ICO.mappin},{k:"garage",l:"Garage",ic:ICO.building},{k:"outdoor",l:"Outdoor",ic:ICO.tree},{k:"underground",l:"Undergnd",ic:ICO.arrow_down}].map(f=>(
+            <button key={f.l} onClick={()=>setTF(f.k)} className="syne"
+              style={{display:"flex",alignItems:"center",gap:5,padding:"6px 14px",borderRadius:20,fontSize:11,fontWeight:600,cursor:"pointer",transition:"all .15s",background:tf===f.k?B:SUR,color:tf===f.k?"white":MFG,border:`1px solid ${tf===f.k?B:BRD}`,whiteSpace:"nowrap",flexShrink:0,boxShadow:tf===f.k?`0 2px 12px ${B}40`:"none"}}>
+              <Ico d={f.ic} size={10} color={tf===f.k?"white":MFG}/>{f.l}
+            </button>
+          ))}
+        </div>
+        {/* Suggestion */}
+        {filt.length>0&&filt[0].availableSpots>0&&(
+          <button onClick={()=>navigate(`/parking/${filt[0].id}`)}
+            style={{display:"flex",alignItems:"center",gap:12,padding:"13px 14px",borderRadius:14,background:`${G}12`,border:`1px solid ${G}28`,cursor:"pointer",textAlign:"left",transition:"all .15s"}}>
+            <div style={{width:38,height:38,borderRadius:11,background:`${G}25`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,boxShadow:`0 0 12px ${G}30`}}>
+              <Ico d={ICO.zap} size={17} color={G}/>
+            </div>
+            <div style={{flex:1}}>
+              <p className="syne" style={{fontSize:11,fontWeight:700,color:G,margin:0}}>Suggested for you</p>
+              <p style={{fontSize:11,color:MFG,margin:"2px 0 0"}}>{filt[0].name} · {filt[0].availableSpots} spots · {filt[0].walkingMinutes} min walk</p>
+            </div>
+            <Ico d={ICO.chevright} size={15} color={`${G}70`}/>
+          </button>
+        )}
+        {/* List */}
+        <div>
+          <h2 className="syne" style={{fontSize:10,fontWeight:700,color:MFG,textTransform:"uppercase",letterSpacing:"0.12em",marginBottom:10}}>Nearby Parking ({filt.length})</h2>
+          <div style={{display:"flex",flexDirection:"column",gap:8}}>
+            {filt.map(a=>{
+              const col=aColor(a.availableSpots,a.totalSpots);
+              const TyI=typeIco[a.type];
+              return(
+                <button key={a.id} onClick={()=>navigate(`/parking/${a.id}`)} className="fadein"
+                  style={{display:"flex",alignItems:"center",gap:14,padding:"14px 14px",borderRadius:14,background:SUR,border:`1px solid ${BRD}`,cursor:"pointer",textAlign:"left",transition:"all .15s",boxShadow:"0 2px 12px rgba(0,0,0,0.3)"}}>
+                  <div style={{width:46,height:46,borderRadius:13,background:`${col}18`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,border:`1px solid ${col}30`}}>
+                    <Ico d={TyI} size={21} color={col}/>
+                  </div>
+                  <div style={{flex:1,minWidth:0}}>
+                    <p className="syne" style={{fontSize:14,fontWeight:700,color:FG,margin:0,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{a.name}</p>
+                    <p style={{fontSize:11,color:MFG,margin:"2px 0 5px",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{a.address}</p>
+                    <div style={{display:"flex",gap:12}}>
+                      <span style={{display:"flex",alignItems:"center",gap:4,fontSize:10,color:MFG}}><Ico d={ICO.foot} size={9} color={MFG}/>{a.walkingMinutes} min</span>
+                      <span style={{display:"flex",alignItems:"center",gap:4,fontSize:10,color:MFG}}><Ico d={ICO.clock} size={9} color={MFG}/>${a.pricePerHour}/hr</span>
+                    </div>
+                  </div>
+                  <div style={{textAlign:"right",flexShrink:0}}>
+                    <span className="syne" style={{fontSize:26,fontWeight:700,color:col,display:"block",lineHeight:1}}>{a.availableSpots}</span>
+                    <span style={{fontSize:9,color:MFG}}>of {a.totalSpots}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        {/* Arch */}
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:5,padding:"10px 16px",background:SUR,borderRadius:12,border:`1px solid ${BRD}`,marginBottom:8}}>
+          {["📡 Sensor","→","🔧 MCU","→","☁️ Cloud","→","📱 App"].map((s,i)=><span key={i} style={{fontSize:10,color:s==="→"?`${MFG}35`:MFG}}>{s}</span>)}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ── Parking Detail Page ────────────────────────────────────────────────────
+function ParkingDetailPage({areaId,navigate}){
+  const area=AREAS.find(a=>a.id===areaId);
+  const{spots,toggle,avail,total,auto,setAuto}=useParkingSimulator(area);
+  if(!area)return <div style={{minHeight:"100vh",background:BG,display:"flex",alignItems:"center",justifyContent:"center"}}><p style={{color:MFG}}>Area not found.</p></div>;
+  const rows=area.rows.map(r=>({prefix:r.prefix,spots:spots.filter(s=>s.label.startsWith(r.prefix))}));
+  const predFree=spots.filter(s=>s.prediction==="likely-free-soon").length;
+  return(
+    <div style={{minHeight:"100vh",background:BG,display:"flex",flexDirection:"column",maxWidth:460,margin:"0 auto",paddingBottom:24}}>
+      <header style={{background:HDR,color:FG,padding:"16px 18px 20px",borderRadius:"0 0 28px 28px",boxShadow:"0 8px 40px rgba(0,0,0,0.7)",position:"relative",overflow:"hidden",flexShrink:0}}>
+        <div style={{position:"absolute",inset:0,opacity:.04,backgroundImage:"linear-gradient(rgba(255,255,255,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.12) 1px,transparent 1px)",backgroundSize:"20px 20px"}}/>
+        <div style={{position:"relative"}}>
+          <button onClick={()=>navigate("/")} style={{display:"flex",alignItems:"center",gap:6,color:`${FG}65`,background:"none",border:"none",cursor:"pointer",padding:0,marginBottom:13,fontSize:12,transition:"color .15s"}}>
+            <Ico d={ICO.arrowleft} size={13} color={`${FG}65`}/>Back to Map
+          </button>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+            <div>
+              <h1 className="syne" style={{fontSize:20,fontWeight:700,margin:0,letterSpacing:"-.02em"}}>{area.name}</h1>
+              <p style={{fontSize:11,color:`${FG}55`,margin:"2px 0 0",display:"flex",alignItems:"center",gap:4}}><Ico d={ICO.mappin} size={10} color={`${FG}55`}/>{area.address}</p>
+            </div>
+            <div style={{textAlign:"right"}}>
+              <p style={{fontSize:10,color:`${FG}50`,margin:0}}>Available</p>
+              <p className={`syne cpop`} key={avail} style={{fontSize:30,fontWeight:700,color:G,margin:0,lineHeight:1}}>{avail}<span className="syne" style={{fontSize:14,color:`${FG}40`,fontWeight:400}}>/{total}</span></p>
+            </div>
+          </div>
+          <div style={{display:"flex",gap:8,marginTop:12,flexWrap:"wrap"}}>
+            {[{ic:ICO.foot,t:`${area.walkingMinutes} min walk`},{ic:ICO.dollar,t:`$${area.pricePerHour}/hr`},{ic:ICO.clock,t:`Peak: ${area.peakHours}`}].map(({ic,t})=>(
+              <div key={t} style={{display:"flex",alignItems:"center",gap:4,padding:"3px 8px",borderRadius:8,background:"rgba(255,255,255,0.05)",fontSize:10,color:`${FG}60`}}><Ico d={ic} size={9} color={`${FG}60`}/>{t}</div>
+            ))}
+          </div>
+        </div>
+      </header>
+      <main style={{flex:1,padding:"16px 16px 0",display:"flex",flexDirection:"column",gap:14,overflowY:"auto"}}>
+        <button onClick={()=>navigate(`/navigate/${areaId}`)}
+          style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,width:"100%",padding:"13px 0",borderRadius:13,background:B,color:"white",fontWeight:600,fontSize:14,border:"none",cursor:"pointer",boxShadow:`0 4px 20px ${B}50`,transition:"all .15s"}} className="syne">
+          <Ico d={ICO.nav} size={16} color="white"/>Get Directions
+        </button>
+        <ParkingLegend/>
+        {predFree>0&&(
+          <div style={{display:"flex",alignItems:"center",gap:10,padding:"12px 14px",borderRadius:13,background:`${A}14`,border:`1px solid ${A}28`}}>
+            <Ico d={ICO.trending} size={16} color={A} style={{flexShrink:0}}/>
+            <div>
+              <p className="syne" style={{fontSize:12,fontWeight:600,color:FG,margin:0}}>AI Prediction</p>
+              <p style={{fontSize:11,color:MFG,margin:"2px 0 0"}}>{predFree} spot{predFree>1?"s":""} likely available soon based on sensor trends</p>
+            </div>
+          </div>
+        )}
+        {/* Parking lot */}
+        <div style={{position:"relative",background:"#080f1a",borderRadius:16,padding:"16px 12px",overflow:"hidden",boxShadow:"inset 0 2px 16px rgba(0,0,0,0.6)"}}>
+          <div style={{position:"absolute",inset:0,opacity:.03,backgroundImage:"radial-gradient(circle at 20% 30%,rgba(255,255,255,.06) 1px,transparent 1px)",backgroundSize:"18px 18px"}}/>
+          <p className="syne" style={{fontSize:9,fontWeight:600,color:"rgba(255,255,255,0.2)",textAlign:"center",textTransform:"uppercase",letterSpacing:"0.2em",marginBottom:12}}>▸ {area.name} — Top View ◂</p>
+          {rows.map((row,ri)=>(
+            <div key={row.prefix}>
+              <div style={{display:"grid",gridTemplateColumns:`repeat(${row.spots.length<=4?4:5},1fr)`,gap:5,padding:"0 4px"}}>
+                {row.spots.map(s=><ParkingSpotCard key={s.id} spot={s} onToggle={toggle}/>)}
+              </div>
+              {ri<rows.length-1&&(
+                <div style={{position:"relative",display:"flex",alignItems:"center",justifyContent:"center",padding:"7px 0",margin:"4px 0"}}>
+                  <div style={{position:"absolute",inset:0,background:"rgba(255,255,255,0.02)",borderRadius:4}}/>
+                  <div style={{position:"relative",display:"flex",gap:4}}>
+                    {Array.from({length:12}).map((_,i)=><div key={i} style={{width:8,height:2,background:`${A}40`,borderRadius:2}}/>)}
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:`${MFG}30`,borderRadius:"16px 16px 0 0"}}/>
+          <div style={{position:"absolute",bottom:0,left:0,right:0,height:2,background:`${MFG}30`,borderRadius:"0 0 16px 16px"}}/>
+        </div>
+        {/* Auto sim */}
+        <button onClick={()=>setAuto(!auto)} className="syne"
+          style={{display:"flex",alignItems:"center",justifyContent:"center",gap:10,width:"100%",padding:"13px 0",borderRadius:13,fontWeight:600,fontSize:13,cursor:"pointer",border:`2px solid ${auto?G:BRD}`,background:auto?`${G}14`:SUR,color:auto?G:FG,transition:"all .2s",boxShadow:auto?`0 0 20px ${G}25`:"none"}}>
+          {auto?<><Ico d={ICO.activity} size={15} color={G} style={{animation:"pulse 1.5s ease-in-out infinite"}}/>Live Simulation — Tap to Stop</>:<><Ico d={ICO.pause} size={15} color={FG}/>Start Auto Simulation</>}
+        </button>
+        <p style={{textAlign:"center",fontSize:11,color:MFG}}>{auto?"Auto-simulation running — spots toggle randomly":"Tap any spot to simulate a sensor reading"}</p>
+        {/* Chart */}
+        <div style={{background:SUR,borderRadius:13,padding:"14px 16px",border:`1px solid ${BRD}`}}>
+          <p className="syne" style={{fontSize:10,fontWeight:600,color:MFG,marginBottom:12,textTransform:"uppercase",letterSpacing:"0.12em"}}>Typical Busy Hours</p>
+          <div style={{display:"flex",alignItems:"flex-end",gap:2,height:64}}>
+            {[20,35,65,90,95,80,70,85,90,60,40,25].map((pct,i)=>(
+              <div key={i} style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",gap:3,height:"100%"}}>
+                <div style={{width:"100%",borderRadius:2,marginTop:"auto",height:`${pct}%`,background:pct>75?`${R}90`:pct>50?`${A}90`:`${G}90`,transition:"height .3s"}}/>
+                <span className="mono" style={{fontSize:7,color:MFG}}>{6+i*1.5<12?`${Math.floor(6+i*1.5)}a`:`${Math.floor(6+i*1.5)-12||12}p`}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:5,padding:"10px 16px",background:SUR,borderRadius:12,border:`1px solid ${BRD}`,marginBottom:8}}>
+          {["📡 Sensor","→","🔧 MCU","→","☁️ Cloud","→","📱 App"].map((s,i)=><span key={i} style={{fontSize:10,color:s==="→"?`${MFG}35`:MFG}}>{s}</span>)}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ── Navigation View Page ───────────────────────────────────────────────────
+function NavigationViewPage({areaId,navigate}){
+  const area=AREAS.find(a=>a.id===areaId);
+  const steps=getDirs(areaId||"");
+  const totalDist=getTotalDist(areaId||"");
+  const[prog,setProg]=useState(0);
+  const[sim,setSim]=useState(false);
+  const tm=totalDist.match(/([\d.]+)\s*(km|m)/);
+  const totM=tm?(tm[2]==="km"?parseFloat(tm[1])*1000:parseFloat(tm[1])):500;
+  const remM=totM*(1-prog),eta=Math.max(1,Math.round(remM/80));
+  const actStep=Math.min(Math.floor(prog*steps.length),steps.length-1);
+  useEffect(()=>{
+    if(!sim)return;
+    if(prog>=.99){setSim(false);setProg(1);navigate(`/parking/${areaId}`);return;}
+    const t=setTimeout(()=>setProg(p=>Math.min(1,p+.02)),200);
+    return()=>clearTimeout(t);
+  },[sim,prog]);
+  if(!area)return <div style={{minHeight:"100vh",background:BG,display:"flex",alignItems:"center",justifyContent:"center"}}><p style={{color:MFG}}>Area not found.</p></div>;
+  return(
+    <div style={{minHeight:"100vh",background:BG,display:"flex",flexDirection:"column",maxWidth:460,margin:"0 auto",paddingBottom:24}}>
+      <header style={{background:HDR,color:FG,padding:"16px 18px 20px",borderRadius:"0 0 28px 28px",boxShadow:"0 8px 40px rgba(0,0,0,0.7)",position:"relative",overflow:"hidden",flexShrink:0}}>
+        <div style={{position:"absolute",inset:0,opacity:.04,backgroundImage:"linear-gradient(rgba(255,255,255,.12) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.12) 1px,transparent 1px)",backgroundSize:"20px 20px"}}/>
+        <div style={{position:"absolute",top:-40,right:-30,width:130,height:130,borderRadius:"50%",background:`radial-gradient(circle,${B}14,transparent 70%)`}}/>
+        <div style={{position:"relative"}}>
+          <button onClick={()=>navigate(`/parking/${areaId}`)} style={{display:"flex",alignItems:"center",gap:6,color:`${FG}65`,background:"none",border:"none",cursor:"pointer",padding:0,marginBottom:13,fontSize:12}}>
+            <Ico d={ICO.arrowleft} size={13} color={`${FG}65`}/>Back to Parking
+          </button>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+            <div style={{display:"flex",alignItems:"center",gap:11}}>
+              <div style={{width:38,height:38,borderRadius:11,background:`${B}22`,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:`0 0 14px ${B}30`}}>
+                <Ico d={ICO.nav} size={18} color={B}/>
+              </div>
+              <div>
+                <h1 className="syne" style={{fontSize:20,fontWeight:700,margin:0,letterSpacing:"-.02em"}}>Directions</h1>
+                <p style={{fontSize:10,color:`${FG}55`,margin:0}}>to {area.name}</p>
+              </div>
+            </div>
+            <div style={{textAlign:"right"}}>
+              <p style={{fontSize:10,color:`${FG}50`,margin:0}}>Remaining</p>
+              <p className="syne mono" style={{fontSize:22,fontWeight:700,color:B,margin:0,lineHeight:1}}>{remM>=1000?`${(remM/1000).toFixed(1)} km`:`${Math.round(remM)} m`}</p>
+            </div>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:8,marginTop:12,flexWrap:"wrap"}}>
+            <div style={{display:"flex",alignItems:"center",gap:4,padding:"3px 8px",borderRadius:8,background:"rgba(255,255,255,0.05)",fontSize:10,color:`${FG}60`}}><Ico d={ICO.clock} size={9} color={`${FG}60`}/>ETA: ~{eta} min</div>
+            <div style={{display:"flex",alignItems:"center",gap:4,padding:"3px 8px",borderRadius:8,background:"rgba(255,255,255,0.05)",fontSize:10,color:`${FG}60`,overflow:"hidden",maxWidth:150,whiteSpace:"nowrap",textOverflow:"ellipsis"}}><Ico d={ICO.mappin} size={9} color={`${FG}60`}/>{area.address}</div>
+            <div style={{marginLeft:"auto",padding:"3px 8px",borderRadius:8,background:`${B}22`,fontSize:10,fontWeight:700,color:B,fontFamily:"'JetBrains Mono',monospace"}}>{Math.round(prog*100)}%</div>
+          </div>
+        </div>
+      </header>
+      <main style={{flex:1,padding:"16px 16px 0",display:"flex",flexDirection:"column",gap:14,overflowY:"auto"}}>
+        <NavMap areaName={area.name} progress={prog} onChange={p=>{setProg(p);setSim(false);}}/>
+        <div style={{display:"flex",gap:8}}>
+          <button onClick={()=>{if(sim){setSim(false);}else{if(prog>=.99)setProg(0);setSim(true);}}} className="syne"
+            style={{flex:1,display:"flex",alignItems:"center",justifyContent:"center",gap:8,padding:"13px 0",borderRadius:13,fontWeight:600,fontSize:13,cursor:"pointer",transition:"all .15s",background:sim?`${B}18`:B,color:sim?B:"white",border:`2px solid ${B}`,boxShadow:sim?"none":`0 4px 20px ${B}45`}}>
+            <Ico d={ICO.nav} size={15} color={sim?B:"white"} style={sim?{animation:"pulse 1.5s ease-in-out infinite"}:{}}/>
+            {sim?"Navigating...":prog>=.99?"Restart":"Start Navigation"}
+          </button>
+          <button onClick={()=>navigate(`/parking/${areaId}`)}
+            style={{padding:"13px 14px",borderRadius:13,border:`2px solid ${BRD}`,background:"none",color:MFG,cursor:"pointer",display:"flex",alignItems:"center",transition:"all .15s"}}>
+            <Ico d={ICO.x} size={15} color={MFG}/>
+          </button>
+        </div>
+        <NavSteps steps={steps} activeStep={actStep} progress={prog}/>
+        <div style={{display:"flex",alignItems:"center",gap:11,padding:"12px 14px",borderRadius:13,background:SUR,border:`1px solid ${BRD}`,marginBottom:8}}>
+          <span style={{fontSize:18}}>💡</span>
+          <p style={{fontSize:11,color:MFG,margin:0}}>Drag the blue orb on the map to explore the route. Distance and ETA update in real time.</p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+// ── App (Router) ───────────────────────────────────────────────────────────
+function App(){
+  const[route,setRoute]=useState({view:"index",areaId:null});
+  const navigate=useCallback(path=>{
+    if(path==="/")setRoute({view:"index",areaId:null});
+    else if(path.startsWith("/parking/"))setRoute({view:"detail",areaId:path.split("/")[2]});
+    else if(path.startsWith("/navigate/"))setRoute({view:"navigate",areaId:path.split("/")[2]});
+    window.scrollTo({top:0,behavior:"smooth"});
+  },[]);
+  if(route.view==="detail")return <ParkingDetailPage areaId={route.areaId} navigate={navigate}/>;
+  if(route.view==="navigate")return <NavigationViewPage areaId={route.areaId} navigate={navigate}/>;
+  return <IndexPage navigate={navigate}/>;
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
